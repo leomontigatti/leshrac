@@ -1,0 +1,24 @@
+# Fails a pull request whose body does not record the review its diff needs (`## Review`, the shared `pr` skill). The rules are
+# review.py's in leomontigatti/agent-workflow, with the paths in docs/agents/review.md. Its own workflow because it needs `edited`.
+name: Review record
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: review-record-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  review-record:
+    name: review-record
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0 # it compares the reviewed commit with the ones after it
+      - uses: leomontigatti/agent-workflow/actions/review-record@4ffe4acf55ef62905ef047f613d68bfe056a52ee # v3.8.0
