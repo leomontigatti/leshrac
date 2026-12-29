@@ -29,7 +29,7 @@ The last lines of each command and its exit code, without the site's name or add
 
 ## Cleanup
 
-`fuser -k <port>/tcp`, with the port the site was served on, and delete any throwaway clone.
+`pnpm preview stop` in the site's folder, and delete any throwaway clone.
 
 ## Feature map
 

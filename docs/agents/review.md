@@ -23,7 +23,8 @@ quiet: ^t3\.json$
 ## Always ask
 
 - Anything that makes a check accept more: a higher threshold, an ignored field, a blocking step made reported only.
-- Any request a command would make beyond reading (GET, HEAD) the site, its fonts and its public Tag Manager container.
+- Any request a command would make beyond reading (GET, HEAD) the site, its fonts, its public DNS records and its public Tag Manager
+  container.
 - A new secret, permission or trigger in `site.yml`.
 
 ## Hotspots
