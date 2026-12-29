@@ -33,6 +33,10 @@ leshrac look <new> [old]          # compares how the pages look, section by sect
    or in `look.accept` for the visual ones. One that no longer excepts anything fails too.
 6. **Cut over**, then verify the production address.
 
+The move reproduces the site as it is, its look included: that is what `verify` and `look` can check. What the original could do
+better is written down on the way and proposed afterwards, each improvement as a change of its own. A new look is not one of them: it
+is done only when someone asks for it.
+
 `verify` compares, per page: status, title, description, canonical, robots, Open Graph, headings, text, JSON-LD, links, form
 fields and Google tags. For the site: redirects with their query string, every uploaded file and its attachment address, sitemap
 and robots.txt. In a real browser: the visit's REF, the dataLayer events, each WhatsApp link and what it records.
