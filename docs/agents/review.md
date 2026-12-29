@@ -7,13 +7,13 @@ on every site: a check that passes when it should not, or a real phone number in
 
 - **The shared workflow**: `site.yml` receives each site's secret.
 - **What the checks accept**: `verify`, `look`, and the browser runs in `behaviour.ts`, which must also send nothing to anyone.
-- **Hiding phone numbers**, and reading pages: `lib.ts`.
+- **Hiding phone numbers**, and reading pages: `lib.ts`, and `capture` and `import`, which save what they read.
 - **The gates**: every workflow, and this file.
 
 ```review-paths
 full workflows: ^\.github/workflows/
 full what the checks accept: ^src/(verify|look|behaviour)\.ts$
-full phone numbers and page reading: ^src/lib\.ts$
+full phone numbers and page reading: ^src/(lib|capture|import)\.ts$
 full the gates: ^docs/agents/review\.md$
 quiet: ^\.github/(dependabot\.yml|pull_request_template\.md)$
 quiet: ^\.gitignore$
@@ -23,7 +23,7 @@ quiet: ^t3\.json$
 ## Always ask
 
 - Anything that makes a check accept more: a higher threshold, an ignored field, a blocking step made reported only.
-- Anything a command would send beyond GET requests to the site and its fonts.
+- Any request a command would make beyond reading (GET, HEAD) the site, its fonts and its public Tag Manager container.
 - A new secret, permission or trigger in `site.yml`.
 
 ## Hotspots

@@ -29,7 +29,7 @@ The last lines of each command and its exit code, without the site's name or add
 
 ## Cleanup
 
-Stop the site's server as its own § Cleanup says, and delete any throwaway clone.
+`fuser -k <port>/tcp`, with the port the site was served on, and delete any throwaway clone.
 
 ## Feature map
 

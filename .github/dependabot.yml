@@ -1,4 +1,4 @@
-# The commits the workflows pin, one grouped pull request a week. Major versions are moved by hand.
+# The commits the workflows pin, kept current. A major version can change what a step does, so a person moves it.
 version: 2
 updates:
   - package-ecosystem: github-actions
