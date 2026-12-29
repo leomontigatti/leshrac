@@ -1,0 +1,25 @@
+{
+  "name": "leshrac",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Moves WordPress sites to Astro and checks that nothing changed on the way",
+  "type": "module",
+  "packageManager": "pnpm@12.31.0",
+  "engines": { "node": ">=24" },
+  "bin": { "leshrac": "src/cli.ts" },
+  "scripts": {
+    "check": "tsc",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "node-html-parser": "^7.0.1",
+    "pixelmatch": "^7.0.0",
+    "playwright": "1.66.1",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "@types/pngjs": "^6.0.5",
+    "typescript": "^6.0.0"
+  }
+}
