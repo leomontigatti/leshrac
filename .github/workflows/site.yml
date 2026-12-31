@@ -44,7 +44,7 @@ jobs:
           ref: ${{ job.workflow_sha }}
           path: leshrac
       # First, so nothing below runs on a commit that carries a key. Version and checksum are one pin: move them together.
-      - name: no passwords or keys in the new commits
+      - name: no passwords or keys
         working-directory: site
         env:
           NEW_SINCE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.event.repository.default_branch) }}
@@ -56,6 +56,9 @@ jobs:
           echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="$NEW_SINCE..HEAD"
+          # And the files as they are now: a run started by hand has no new commits to read.
+          mkdir "$RUNNER_TEMP/files" && git archive HEAD | tar -x -C "$RUNNER_TEMP/files"
+          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact "$RUNNER_TEMP/files"
       # Its last ten digits, however they are spaced. It names the files and never prints the number.
       - name: no WhatsApp number in the files
         working-directory: site
