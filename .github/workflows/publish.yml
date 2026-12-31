@@ -42,34 +42,20 @@ on:
 permissions:
   contents: read
 jobs:
-  # Before the queue, which holds one waiting job: an older commit that joined it would push the newest one out.
-  newest:
-    name: newest
-    if: inputs.checks == 'success' && !inputs.paused
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      yes: ${{ steps.newest.outputs.yes }}
-    steps:
-      - id: newest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
-          if [ "$newest" = "$GITHUB_SHA" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "Not published: $newest is newer." | tee -a "$GITHUB_STEP_SUMMARY"; fi
   publish:
     name: publish
-    needs: newest
-    if: needs.newest.outputs.yes
+    if: inputs.checks == 'success' && !inputs.paused
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       actions: read
-    # One at a time, and never stopped halfway: it changes the database first.
+    # One at a time, and never stopped halfway: it changes the database first. `max` makes each run wait its turn; by default an older
+    # one that arrives late pushes the newest out.
     concurrency:
       group: publish
       cancel-in-progress: false
+      queue: max
     env:
       ADDRESS: ${{ inputs.address }}
     steps:
@@ -99,26 +85,23 @@ jobs:
         with:
           name: site-build
           path: site/.cloudflare/output
-      # Again, right before the first write: a merge may have arrived while this waited and installed. Its own run publishes.
+      # Right before the first write: a merge may have arrived while this waited and installed. Its own run publishes.
       - name: is this still the newest commit?
-        id: still
+        id: newest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
           if [ "$newest" = "$GITHUB_SHA" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "Not published: $newest is newer." | tee -a "$GITHUB_STEP_SUMMARY"; fi
-      # The steps that touch the live site have their own limit: a step over it fails, a job over it only counts as cancelled.
       - name: publish
-        if: steps.still.outputs.yes
-        timeout-minutes: 5
+        if: steps.newest.outputs.yes
         working-directory: site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm run publish:built
       # It only warns: going back is a person's decision, because a migration stays applied.
       - name: the live site
-        if: steps.still.outputs.yes
-        timeout-minutes: 5
+        if: steps.newest.outputs.yes
         working-directory: site
         env:
           WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
@@ -129,9 +112,9 @@ jobs:
             { echo "### The live site"; echo '```'; head -c 60000 "$RUNNER_TEMP/live.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
   warn:
     name: warn
-    needs: [newest, publish]
-    # Checks that were cancelled ran out of time. A cancelled publish was replaced in the queue by a newer one.
-    if: always() && (inputs.checks != 'success' || needs.newest.result == 'failure' || needs.publish.result == 'failure')
+    needs: publish
+    # GitHub calls a job that ran out of time cancelled, not failed.
+    if: always() && (inputs.checks != 'success' || contains(fromJSON('["failure", "cancelled"]'), needs.publish.result))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
