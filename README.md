@@ -46,5 +46,12 @@ blocks every other host, so a widget served from elsewhere does not show. The br
 
 ## On every pull request
 
-[`site.yml`](.github/workflows/site.yml) is the workflow the sites share: types, build, `verify`, `look`. It explains how to call it.
+[`site.yml`](.github/workflows/site.yml) is the workflow the sites share: no keys or WhatsApp number in the files, types, build,
+`verify`, `look`. [`preview.yml`](.github/workflows/preview.yml) then puts a preview's address on the pull request. Each explains how to
+call it.
 A site moves to a newer version by changing the commit it names.
+
+## On every merge
+
+The checks run again on `main`, and [`publish.yml`](.github/workflows/publish.yml) publishes the build they passed: one at a time, only
+the newest commit, and then it verifies the live address. If anything fails it opens an issue. It never rolls back by itself.
