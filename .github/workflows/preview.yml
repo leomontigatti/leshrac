@@ -1,0 +1,59 @@
+# Gives a pull request the address of a preview, after its checks. A site's own workflow calls it:
+#
+#   preview:
+#     needs: site
+#     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
+#     permissions: { contents: read, pull-requests: write }
+#     uses: leomontigatti/leshrac/.github/workflows/preview.yml@<commit>
+#     secrets:
+#       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+#       WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+#
+# The site brings the script `deploy:preview`, which ends in `cf previews deploy`. The branch's own code runs with the token, so only
+# people who can already push to the repository may reach it: hence the `if`.
+name: Preview
+on:
+  workflow_call:
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      WHATSAPP_PHONE:
+        required: true
+permissions:
+  contents: read
+jobs:
+  preview:
+    name: preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: pnpm install --frozen-lockfile
+      - name: deploy the preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          NAME: pr-${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          pnpm run deploy:preview --preview-name "$NAME" 2>&1 | tee "$RUNNER_TEMP/preview.txt"
+      - name: put its address on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          address=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' "$RUNNER_TEMP/preview.txt" | head -1)
+          [ -n "$address" ] || { echo "The deploy printed no address"; exit 1; }
+          gh pr comment "$NUMBER" --edit-last --create-if-none --body "Preview: $address"

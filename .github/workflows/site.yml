@@ -6,11 +6,18 @@
 #       secrets:
 #         WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
 #
+# On `main` its caller adds `with: { keep-build: true }`, and publish.yml publishes that same build.
+#
 # The site brings the scripts `check`, `build`, `db:local` and `preview`, its settings and saved copy in `leshrac/`,
 # and, if its Worker needs local secrets, made-up ones in `.dev.vars.example`.
 name: Site checks
 on:
   workflow_call:
+    inputs:
+      keep-build:
+        description: Keep the checked build as the artifact `site-build`, for publish.yml.
+        type: boolean
+        default: false
     secrets:
       WHATSAPP_PHONE:
         required: true
@@ -29,12 +36,36 @@ jobs:
         with:
           persist-credentials: false
           path: site
+          fetch-depth: 0 # the secrets scan reads the new commits
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
           path: leshrac
+      # First, so nothing below runs on a commit that carries a key. Version and checksum are one pin: move them together.
+      - name: no passwords or keys
+        working-directory: site
+        env:
+          NEW_SINCE: ${{ github.event_name == 'push' && github.event.before || format('origin/{0}', github.event.repository.default_branch) }}
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 --connect-timeout 10 -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --no-banner --redact --log-opts="$NEW_SINCE..HEAD"
+          # And the files as they are now: a run started by hand has no new commits to read.
+          mkdir "$RUNNER_TEMP/files" && git archive HEAD | tar -x -C "$RUNNER_TEMP/files"
+          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact "$RUNNER_TEMP/files"
+      # Its last ten digits, however they are spaced. It names the files and never prints the number.
+      - name: no WhatsApp number in the files
+        working-directory: site
+        run: |
+          [[ "$WHATSAPP_PHONE" =~ ^[0-9]{10,}$ ]] || { echo "WHATSAPP_PHONE must be digits only"; exit 1; }
+          spaced=$(sed 's/./&[^0-9A-Za-z]{0,3}/g' <<< "${WHATSAPP_PHONE: -10}")
+          if files=$(git grep -IlE -e "$spaced"); then echo "The shop's number is written in:"; echo "$files"; exit 1; fi
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: site/package.json
@@ -85,3 +116,11 @@ jobs:
           path: site/leshrac/report
           retention-days: 7
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.keep-build
+        with:
+          name: site-build
+          path: site/.cloudflare/output
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error

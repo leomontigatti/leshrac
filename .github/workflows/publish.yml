@@ -1,0 +1,136 @@
+# Publishes the build that site.yml checked, and says so when `main` could not be published. GitHub cannot block a merge in a
+# private repository on its free plan, so what is guarded is the live site. A site's own workflow calls it after the checks:
+#
+#   publish:
+#     needs: site
+#     if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+#     permissions: { contents: read, actions: read, issues: write }
+#     uses: leomontigatti/leshrac/.github/workflows/publish.yml@<commit>
+#     with:
+#       checks: ${{ needs.site.result }}
+#       address: https://<where the site answers>
+#       paused: ${{ vars.PUBLISH == 'off' }}
+#       tell: <GitHub users, separated by commas>
+#     secrets:
+#       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+#       WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+#
+# The site brings the script `publish:built`: it applies the database's migrations and deploys `.cloudflare/output` without building.
+name: Publish
+on:
+  workflow_call:
+    inputs:
+      checks:
+        description: The result of the site.yml job.
+        type: string
+        required: true
+      address:
+        type: string
+        required: true
+      paused:
+        description: After a rollback, so the next run does not publish the bad version again.
+        type: boolean
+        default: false
+      tell:
+        type: string
+        default: ""
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      WHATSAPP_PHONE:
+        required: true
+permissions:
+  contents: read
+jobs:
+  publish:
+    name: publish
+    if: inputs.checks == 'success' && !inputs.paused
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    # One at a time, and never stopped halfway: it changes the database first. `max` makes each run wait its turn; by default an older
+    # one that arrives late pushes the newest out.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+      queue: max
+    env:
+      ADDRESS: ${{ inputs.address }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: site
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: leshrac
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - name: install
+        run: |
+          pnpm --dir leshrac install --frozen-lockfile --config.manage-package-manager-versions=false &
+          pnpm --dir site install --frozen-lockfile
+          wait $!
+          pnpm --dir leshrac --config.manage-package-manager-versions=false exec playwright install --only-shell chromium
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-build
+          path: site/.cloudflare/output
+      # Right before the first write: a merge may have arrived while this waited and installed. Its own run publishes.
+      - name: is this still the newest commit?
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$newest" = "$GITHUB_SHA" ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "Not published: $newest is newer." | tee -a "$GITHUB_STEP_SUMMARY"; fi
+      - name: publish
+        if: steps.newest.outputs.yes
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: pnpm run publish:built
+      # It only warns: going back is a person's decision, because a migration stays applied.
+      - name: the live site
+        if: steps.newest.outputs.yes
+        working-directory: site
+        env:
+          WHATSAPP_PHONE: ${{ secrets.WHATSAPP_PHONE }}
+        run: |
+          set -o pipefail
+          sleep 10 # the new version reaches every Cloudflare location
+          node ../leshrac/src/cli.ts verify "$ADDRESS" | tee "$RUNNER_TEMP/live.txt" || {
+            { echo "### The live site"; echo '```'; head -c 60000 "$RUNNER_TEMP/live.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+  warn:
+    name: warn
+    needs: publish
+    # GitHub calls a job that ran out of time cancelled, not failed.
+    if: always() && (inputs.checks != 'success' || contains(fromJSON('["failure", "cancelled"]'), needs.publish.result))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: open an issue, or add to the open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHECKS: ${{ inputs.checks }}
+          TELL: ${{ inputs.tell }}
+          TITLE: The site needs attention after a change on main
+        run: |
+          if [ "$CHECKS" != success ]; then what="The checks did not pass, so nothing was published: the live site is still the previous version."
+          else what="Publishing failed, or the live site did not pass its checks afterwards. Look at the live site first: the run says at which step it stopped."; fi
+          body="$what"$'\n\n'"Commit $GITHUB_SHA, run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          open=$(gh issue list --state open --limit 200 --json number,title --jq "map(select(.title == env.TITLE))[0].number // empty")
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"
+          else gh issue create --title "$TITLE" --body "$body" ${TELL:+--assignee "$TELL"}; fi
