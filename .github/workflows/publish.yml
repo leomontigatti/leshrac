@@ -108,7 +108,9 @@ jobs:
         run: |
           set -o pipefail
           sleep 10 # the new version reaches every Cloudflare location
-          node ../leshrac/src/cli.ts verify "$ADDRESS" | tee "$RUNNER_TEMP/live.txt" || {
+          check() { node ../leshrac/src/cli.ts verify "$ADDRESS" | tee "$RUNNER_TEMP/live.txt"; }
+          # Some pages can answer with the previous version for longer: only a second failure is worth a warning.
+          check || { echo "Once more in a minute."; sleep 60; check; } || {
             { echo "### The live site"; echo '```'; head -c 60000 "$RUNNER_TEMP/live.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit 1; }
   warn:
     name: warn
