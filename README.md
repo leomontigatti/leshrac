@@ -47,9 +47,13 @@ blocks every other host, so a widget served from elsewhere does not show. The br
 ## On every pull request
 
 [`site.yml`](.github/workflows/site.yml) is the workflow the sites share: no keys or WhatsApp number in the files, types, build,
-`verify`, `look`. [`preview.yml`](.github/workflows/preview.yml) then puts a preview's address on the pull request. Each explains how to
-call it.
+optional site browser tests, `verify`, `look`. [`preview.yml`](.github/workflows/preview.yml) then puts a preview's address on the
+pull request. Each explains how to call it.
 A site moves to a newer version by changing the commit it names.
+
+To add browser tests, define `test:browser` in the site's `package.json`. The workflow runs it from the site root once the local
+preview is ready, before `verify`. `PREVIEW` gives the preview URL and `LESHRAC` the absolute path to the tool checkout.
+A failing script fails the checks. Intercept requests that would send analytics, deliver messages or write to a live database.
 
 ## On every merge
 
