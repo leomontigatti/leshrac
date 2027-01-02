@@ -10,6 +10,7 @@
 #
 # The site brings the scripts `check`, `build`, `db:local` and `preview`, its settings and saved copy in `leshrac/`,
 # and, if its Worker needs local secrets, made-up ones in `.dev.vars.example`.
+# An optional `test:browser` script runs against PREVIEW before verify. LESHRAC points to the tool checkout.
 name: Site checks
 on:
   workflow_call:
@@ -92,6 +93,11 @@ jobs:
           pnpm db:local
           nohup pnpm preview --port 4610 > "$RUNNER_TEMP/preview.log" 2>&1 &
           curl --silent --fail --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors "$PREVIEW/" || { cat "$RUNNER_TEMP/preview.log"; exit 1; }
+      - name: site browser tests
+        working-directory: site
+        env:
+          LESHRAC: ${{ github.workspace }}/leshrac
+        run: pnpm run --if-present test:browser
       - name: what the pages say and do
         working-directory: site
         run: |
